@@ -1,10 +1,7 @@
 %% Inputs: map these lines to the fields in your workspace truth struct.
 r = [truth.x(:),  truth.y(:),  truth.z(:)];     % ECI position, m
 v = [truth.vx(:), truth.vy(:), truth.vz(:)];    % ECI velocity, m/s
-% EPOCH EDIT 1: supply epoch0POSIX in the workspace (double, POSIX seconds at trajectory t=0).
-% If truth starts at trajectory t=100 s with POSIX stamp P, use epoch0POSIX = P - 100.
-t = double(truth.time(:)) - epoch0POSIX;        % POSIX-stamped truth -> trajectory seconds
-% t = double(truth.time(:));                     % Use INSTEAD if truth.time is already elapsed.
+t = truth.time(:);                              % Truth timestamps, s
 % For uniformly sampled truth without timestamps, replace the line above with:
 % t = truthStartTime + (0:size(r,1)-1)' * truthSampleInterval;
 
@@ -24,11 +21,6 @@ if isvector(windows)
     bounds = windows(:);
     windows = [bounds(1:end-1),bounds(2:end)];
 end
-% EPOCH EDIT 2: a fractional window edge can round when stored as a POSIX double.
-% Snap only when both representations identify the exact same stored POSIX timestamp.
-lo = min(windows(:)); hi = max(windows(:));
-if lo < t(1) && epoch0POSIX+lo == epoch0POSIX+t(1), t(1) = lo; end
-if hi > t(end) && epoch0POSIX+hi == epoch0POSIX+t(end), t(end) = hi; end
 if any(windows(:)<t(1) | windows(:)>t(end))
     error('Window times must be within the truth record [%g, %g] s.',t(1),t(end));
 end
@@ -64,7 +56,6 @@ for k = 1:size(windows,1)
                  'Start offset %+.6g s, stop shortfall %+.6g s (dt=%g s).'], ...
                  k,tStart,tStop,tk(1),tk(end),tk(1)-tStart,tStop-tk(end),dt);
     end
-    segments(k).epoch0POSIX = epoch0POSIX;  % EPOCH EDIT 3: carry this run's origin to loft validation.
     segments(k).time = tk;
     segments(k).R = rk;
     segments(k).V = vk;
@@ -73,7 +64,7 @@ end
 %% Compare truth and propagated positions
 truthPos = r;
 if ~isempty(toPlotFrame)
-    truthPos = toPlotFrame(epoch0POSIX + t,r);  % EPOCH EDIT 4: full truth overlay.
+    truthPos = toPlotFrame(t,r);
 end
 errorNames = names;
 errorNames{4} = 'RSS position error';
@@ -97,9 +88,8 @@ for k = 1:numel(segments)
     propagatedPos = segments(k).R;
     alignedTruthPos = interp1(t,r,ts,'linear');
     if ~isempty(toPlotFrame)
-        tsPOSIX = epoch0POSIX + ts;             % EPOCH EDIT 5: same instants for both histories.
-        propagatedPos = toPlotFrame(tsPOSIX,propagatedPos);
-        alignedTruthPos = toPlotFrame(tsPOSIX,alignedTruthPos);
+        propagatedPos = toPlotFrame(ts,propagatedPos);
+        alignedTruthPos = toPlotFrame(ts,alignedTruthPos);
     end
     delta = propagatedPos-alignedTruthPos;
     y = [propagatedPos,vecnorm(propagatedPos,2,2)];

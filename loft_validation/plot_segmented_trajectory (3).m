@@ -1,28 +1,31 @@
 %% Inputs: map these lines to the fields in your workspace truth struct.
 r = [truth.x(:),  truth.y(:),  truth.z(:)];     % ECI position, m
 v = [truth.vx(:), truth.vy(:), truth.vz(:)];    % ECI velocity, m/s
-t = truth.time(:);                              % Truth timestamps, s
-% For uniformly sampled truth without timestamps, replace the line above with:
-% t = truthStartTime + (0:size(r,1)-1)' * truthSampleInterval;
+% EDIT 1: set epoch0POSIX in the workspace to the POSIX seconds at truth.time = 0.
+t = double(truth.time(:));              % Recorded elapsed seconds, starting at zero.
+truthPOSIX = epoch0POSIX + t;           % Absolute timestamp of each truth sample.
 
-windows = [30 55 80 105 130 150];  % Or explicit pairs, e.g. [30 55; 80 105]
+windows = [30 55; 80 105];         % One [start stop] row per window, in elapsed seconds.
 dt = 0.1;                          % Propagator time step, s
-%% Comparison frame (enable one block)
-% ECI: use the input positions directly.
-toPlotFrame = [];
-names = {'ECI X','ECI Y','ECI Z','ECI position magnitude'};
+%% EDIT 2: comparison frame (enable one block)
+% ACD: paste your converter into the local placeholder at the end of this script.
+toPlotFrame = @ACDconvert;
+names = {'Altitude','Crossrange','Downrange','RSS of ACD components'};
 
-% ACD: comment the two ECI lines above and uncomment both lines below.
-% toPlotFrame = @myACD;    % (time, R_ECI) -> N-by-3 ACD in meters
-% names = {'Altitude','Crossrange','Downrange','RSS of ACD components'};
+% ECI: to plot the input coordinates, use these two lines instead.
+% toPlotFrame = [];
+% names = {'ECI X','ECI Y','ECI Z','ECI position magnitude'};
 
 %% Generate segments
 if isvector(windows)
     bounds = windows(:);
     windows = [bounds(1:end-1),bounds(2:end)];
 end
-if any(windows(:)<t(1) | windows(:)>t(end))
-    error('Window times must be within the truth record [%g, %g] s.',t(1),t(end));
+% EDIT 3: truth, window bounds, and the propagator all use elapsed seconds.
+bad = find(any(windows < t(1) | windows > t(end),2),1);
+if ~isempty(bad)
+    error('Window %d [%g, %g] s is outside the recorded elapsed range [%g, %g] s.', ...
+          bad,windows(bad,1),windows(bad,2),t(1),t(end));
 end
 
 seedR = interp1(t,r,windows(:,1),'linear');
@@ -56,6 +59,7 @@ for k = 1:size(windows,1)
                  'Start offset %+.6g s, stop shortfall %+.6g s (dt=%g s).'], ...
                  k,tStart,tStop,tk(1),tk(end),tk(1)-tStart,tStop-tk(end),dt);
     end
+    segments(k).epoch0POSIX = epoch0POSIX;
     segments(k).time = tk;
     segments(k).R = rk;
     segments(k).V = vk;
@@ -64,7 +68,7 @@ end
 %% Compare truth and propagated positions
 truthPos = r;
 if ~isempty(toPlotFrame)
-    truthPos = toPlotFrame(t,r);
+    truthPos = toPlotFrame(truthPOSIX,r);
 end
 errorNames = names;
 errorNames{4} = 'RSS position error';
@@ -88,8 +92,9 @@ for k = 1:numel(segments)
     propagatedPos = segments(k).R;
     alignedTruthPos = interp1(t,r,ts,'linear');
     if ~isempty(toPlotFrame)
-        propagatedPos = toPlotFrame(ts,propagatedPos);
-        alignedTruthPos = toPlotFrame(ts,alignedTruthPos);
+        tsPOSIX = epoch0POSIX + ts;     % EDIT 4: same absolute times for both conversions.
+        propagatedPos = toPlotFrame(tsPOSIX,propagatedPos);
+        alignedTruthPos = toPlotFrame(tsPOSIX,alignedTruthPos);
     end
     delta = propagatedPos-alignedTruthPos;
     y = [propagatedPos,vecnorm(propagatedPos,2,2)];
@@ -134,4 +139,11 @@ end
 xlabel(ax(3),'Time (s)');
 xlabel(ax(4),'Time (s)');
 title(tl,name);
+end
+
+% EDIT 5: replace the placeholder body with your converter.
+function acd = ACDconvert(tPOSIX,rECI)
+% Inputs: N-by-1 POSIX seconds and N-by-3 ECI positions in meters.
+% Supply any converter-specific inputs here. Return N-by-3 [altitude crossrange downrange] in meters.
+error('Paste your ACD conversion here, or enable the ECI block above.');
 end
